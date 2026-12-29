@@ -89,6 +89,9 @@
     <string name="fan_rpm_short_disconnected">-- tr/min</string>
     <string name="fan_disconnected">Déconnecté</string>
     <string name="fan_pwm_value">%1$s%</string>
+    <string name="flash_dialog_error">Impossible d’enregistrer les réglages du ventilateur</string>
+    <string name="flash_dialog_error_message">Les modifications sont conservées en tant que brouillon. Fermez cette boîte de dialogue et réessayez.</string>
+    <string name="fan_read_only_notice">OpenAqua permet actuellement uniquement de surveiller ce canal.</string>
     <string name="fan_voltage_value">%1$s V</string>
     <string name="fan_current_value">%1$s A</string>
     <string name="fan_power_value">%1$s W</string>
@@ -300,6 +303,7 @@
     <string name="fan_limits_flash_hint">Le flashage enregistre les profils de courbe et les limites matérielles dans l'EEPROM de l'appareil.</string>
     <!-- Fan Diff Card Summaries -->
     <string name="fan_diff_summary_fixed">PWM fixe : %1$d%%</string>
+    <string name="fan_diff_summary_preset">Valeur fixe : %1$d %</string>
     <string name="fan_diff_summary_auto_curve">Courbe automatique • %1$s • %2$d°C - %3$d°C (%4$d%% - %5$d%%)</string>
     <string name="fan_diff_summary_custom_curve">Courbe personnalisée • %1$s • %2$d points</string>
     <string name="fan_diff_summary_target_temp">Température cible • %1$s • %2$s°C</string>

@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -78,6 +79,7 @@ import open_aqua.app_compose.generated.resources.fan_diff_summary_copy_fan
 import open_aqua.app_compose.generated.resources.fan_diff_summary_custom
 import open_aqua.app_compose.generated.resources.fan_diff_summary_custom_curve
 import open_aqua.app_compose.generated.resources.fan_diff_summary_fixed
+import open_aqua.app_compose.generated.resources.fan_diff_summary_preset
 import open_aqua.app_compose.generated.resources.fan_diff_summary_target_temp
 import open_aqua.app_compose.generated.resources.fan_disconnected
 import open_aqua.app_compose.generated.resources.fan_hardware_pin
@@ -93,6 +95,7 @@ import open_aqua.app_compose.generated.resources.fan_limits_diff_min_changed
 import open_aqua.app_compose.generated.resources.fan_limits_diff_power_header
 import open_aqua.app_compose.generated.resources.fan_power_value
 import open_aqua.app_compose.generated.resources.fan_pwm_value
+import open_aqua.app_compose.generated.resources.fan_read_only_notice
 import open_aqua.app_compose.generated.resources.fan_rpm_short_disconnected
 import open_aqua.app_compose.generated.resources.fan_rpm_value
 import open_aqua.app_compose.generated.resources.fan_settings_title
@@ -102,6 +105,8 @@ import open_aqua.app_compose.generated.resources.fans_screen_title
 import open_aqua.app_compose.generated.resources.flash_dialog_cancel_btn
 import open_aqua.app_compose.generated.resources.flash_dialog_confirm_btn
 import open_aqua.app_compose.generated.resources.flash_dialog_desc
+import open_aqua.app_compose.generated.resources.flash_dialog_error
+import open_aqua.app_compose.generated.resources.flash_dialog_error_message
 import open_aqua.app_compose.generated.resources.flash_dialog_title
 import open_aqua.app_compose.generated.resources.ic_edit
 import open_aqua.app_compose.generated.resources.ic_fan
@@ -204,28 +209,29 @@ fun FansContent(
                 val name = selectedFan.resolveName(hasPump)
                 val pinLabel = defaultCoolingPin(selectedFan, hasPump)
                 val draft =
-                    state.fanDrafts[selectedFan.channel] ?: selectedFan.config.toInitialDraft(
-                        channel = selectedFan.channel,
+                    state.fanDrafts[selectedFan.channel] ?: selectedFan.toInitialDraft(
                         defaultSensorIndex = state.sensors.firstOrNull()?.channel ?: 0,
                     )
                 val isModified = state.isFanModified(selectedFan)
 
-                FanChannelDetailCard(
-                    name = name,
-                    pinLabel = pinLabel,
-                    fan = selectedFan,
-                    draft = draft,
-                    allFans = state.fans,
-                    sensors = state.sensors,
-                    isModified = isModified,
-                    pendingFansCount = state.pendingFans.size,
-                    hideDisconnectedSensors = state.hideDisconnectedSensors,
-                    onCurveStudioEvent = onEvent,
-                    onLimitsEvent = onEvent,
-                    onDiscard = { onEvent(FansUiEvent.DiscardFanDraft) },
-                    onRequestFlash = { onEvent(FansUiEvent.RequestFlash) },
-                    onRenameClick = { renamingFan = selectedFan },
-                )
+                key(selectedFan.channel) {
+                    FanChannelDetailCard(
+                        name = name,
+                        pinLabel = pinLabel,
+                        fan = selectedFan,
+                        draft = draft,
+                        allFans = state.fans,
+                        sensors = state.sensors,
+                        isModified = isModified,
+                        pendingFansCount = state.pendingFans.size,
+                        hideDisconnectedSensors = state.hideDisconnectedSensors,
+                        onCurveStudioEvent = onEvent,
+                        onLimitsEvent = onEvent,
+                        onDiscard = { onEvent(FansUiEvent.DiscardFanDraft) },
+                        onRequestFlash = { onEvent(FansUiEvent.RequestFlash) },
+                        onRenameClick = { renamingFan = selectedFan },
+                    )
+                }
             }
         },
     )
@@ -246,28 +252,39 @@ fun FansContent(
 
     if (state.flashDialogState !is FlashDialogState.NotShown) {
         val isFlashing = state.flashDialogState is FlashDialogState.Flashing
+        val hasFailed = state.flashDialogState is FlashDialogState.Failed
         val colors = OpenAquaTheme.colors
+        val metrics = OpenAquaTheme.metrics
+        val description =
+            when {
+                hasFailed -> stringResource(Res.string.flash_dialog_error_message)
+                state.pendingFans.any { (fan, _) -> fan.isPresetControlled } -> null
+                else -> stringResource(Res.string.flash_dialog_desc)
+            }
 
         ConfirmationDialog(
-            title = stringResource(Res.string.flash_dialog_title),
+            title = stringResource(if (hasFailed) Res.string.flash_dialog_error else Res.string.flash_dialog_title),
             confirmText = stringResource(Res.string.flash_dialog_confirm_btn),
             dismissText = stringResource(Res.string.flash_dialog_cancel_btn),
             isLoading = isFlashing,
             loadingText = stringResource(Res.string.curve_action_flashing),
             onConfirm = { onEvent(FansUiEvent.ConfirmFlash) },
             onDismiss = { onEvent(FansUiEvent.DismissFlashDialog) },
-            width = 680.dp,
-            maxHeight = 560.dp,
+            width = metrics.wideDialogWidth,
+            maxHeight = metrics.wideDialogMaxHeight,
+            confirmEnabled = !hasFailed,
             content = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(metrics.spacingSm),
                 ) {
-                    Text(
-                        text = stringResource(Res.string.flash_dialog_desc),
-                        color = colors.textSecondary,
-                        fontSize = 15.sp,
-                    )
+                    if (description != null) {
+                        Text(
+                            text = description,
+                            color = colors.textSecondary,
+                            fontSize = metrics.fontSizeLg,
+                        )
+                    }
                     state.pendingFans.forEach { (fan, targetConfig) ->
                         PendingFanDiffCard(
                             fan = fan,
@@ -412,6 +429,28 @@ fun FanChannelDetailCard(
 ) {
     val colors = OpenAquaTheme.colors
     val metrics = OpenAquaTheme.metrics
+    val pendingActions: @Composable () -> Unit = {
+        if (isModified) {
+            OpenAquaOutlinedButton(
+                text = stringResource(Res.string.curve_action_discard),
+                onClick = onDiscard,
+            )
+        }
+
+        if (fan.isConfigurable && pendingFansCount > 0) {
+            val flashLabel =
+                if (pendingFansCount > 1) {
+                    stringResource(Res.string.curve_action_flash_all, pendingFansCount)
+                } else {
+                    stringResource(Res.string.curve_action_apply)
+                }
+
+            OpenAquaButton(
+                text = flashLabel,
+                onClick = onRequestFlash,
+            )
+        }
+    }
 
     Column(
         modifier =
@@ -437,26 +476,7 @@ fun FanChannelDetailCard(
                     horizontalArrangement = Arrangement.spacedBy(metrics.spacingSm),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (isModified) {
-                        OpenAquaOutlinedButton(
-                            text = stringResource(Res.string.curve_action_discard),
-                            onClick = onDiscard,
-                        )
-                    }
-
-                    if (pendingFansCount > 0) {
-                        val flashLabel =
-                            if (pendingFansCount > 1) {
-                                stringResource(Res.string.curve_action_flash_all, pendingFansCount)
-                            } else {
-                                stringResource(Res.string.curve_action_apply)
-                            }
-
-                        OpenAquaButton(
-                            text = flashLabel,
-                            onClick = onRequestFlash,
-                        )
-                    }
+                    if (!fan.isPresetControlled) pendingActions()
 
                     if (onRenameClick != null) {
                         OpenAquaOutlinedButton(
@@ -468,6 +488,15 @@ fun FanChannelDetailCard(
                 }
             },
         )
+
+        if (fan.isPresetControlled && (isModified || pendingFansCount > 0)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(metrics.spacingSm),
+                verticalArrangement = Arrangement.spacedBy(metrics.spacingSm),
+            ) {
+                pendingActions()
+            }
+        }
 
         // Live metrics telemetry
         FlowRow(
@@ -517,22 +546,28 @@ fun FanChannelDetailCard(
             }
         }
 
-        // Curve Studio
-        CurveStudio(
-            fan = fan,
-            draft = draft,
-            allFans = allFans,
-            sensors = sensors,
-            onEvent = onCurveStudioEvent,
-            hideDisconnectedSensors = hideDisconnectedSensors,
-        )
-
-        // Hardware Power Limits
-        FanLimitsCard(
-            fan = fan,
-            draft = draft,
-            onLimitsEvent = onLimitsEvent,
-        )
+        if (fan.isConfigurable) {
+            CurveStudio(
+                fan = fan,
+                draft = draft,
+                allFans = allFans,
+                sensors = sensors,
+                onEvent = onCurveStudioEvent,
+                hideDisconnectedSensors = hideDisconnectedSensors,
+            )
+            if (!fan.isPresetControlled || draft !is FanDraft.Fixed) {
+                FanLimitsCard(
+                    fan = fan,
+                    draft = draft,
+                    onLimitsEvent = onLimitsEvent,
+                )
+            }
+        } else {
+            Text(
+                text = stringResource(Res.string.fan_read_only_notice),
+                color = colors.textSecondary,
+            )
+        }
     }
 }
 
@@ -608,7 +643,7 @@ private fun PendingFanDiffCard(
         when (targetConfig) {
             is FixedFanConfig -> {
                 stringResource(
-                    Res.string.fan_diff_summary_fixed,
+                    if (fan.isPresetControlled) Res.string.fan_diff_summary_preset else Res.string.fan_diff_summary_fixed,
                     targetConfig.powerPercent.roundToInt(),
                 )
             }
@@ -665,7 +700,7 @@ private fun PendingFanDiffCard(
 
     val limits = targetConfig.limits
     val initialLimits = fan.config.limits
-    val limitsModified = initialLimits != limits
+    val limitsModified = !fan.isPresetControlled && initialLimits != limits
 
     Column(
         modifier =

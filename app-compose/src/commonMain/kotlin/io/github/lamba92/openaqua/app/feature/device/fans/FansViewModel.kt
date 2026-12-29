@@ -4,6 +4,7 @@ import io.github.lamba92.openaqua.app.coroutine.CoroutineScopeProvider
 import io.github.lamba92.openaqua.app.coroutine.LoggingScope
 import io.github.lamba92.openaqua.app.coroutine.getScope
 import io.github.lamba92.openaqua.app.coroutine.logger
+import io.github.lamba92.openaqua.app.feature.device.common.FanItem
 import io.github.lamba92.openaqua.app.feature.device.common.toPwmFanItems
 import io.github.lamba92.openaqua.app.feature.device.common.toSensorItems
 import io.github.lamba92.openaqua.app.model.DeviceStoredData
@@ -16,7 +17,11 @@ import io.github.lamba92.openaqua.app.repository.resolveFeedSourceValue
 import io.github.lamba92.openaqua.model.device.CurveMath
 import io.github.lamba92.openaqua.model.device.DeviceId
 import io.github.lamba92.openaqua.model.device.FlashConfigRequest
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -25,12 +30,17 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.time.Duration.Companion.seconds
+
+private val fanFlashCoroutineName = CoroutineName("Fan configuration write")
 
 class FansViewModel(
     private val cacheService: DeviceDataCacheService,
@@ -38,7 +48,12 @@ class FansViewModel(
     scopeProvider: CoroutineScopeProvider,
     private val deviceId: DeviceId,
 ) : MVIViewModel<FansUiState, FansUiEvent, FansUiEffect> {
-    override val viewModelScope: LoggingScope = scopeProvider.getScope()
+    override val viewModelScope: LoggingScope =
+        scopeProvider.getScope { context, throwable ->
+            if (context[CoroutineName] == fanFlashCoroutineName && throwable !is CancellationException) {
+                finishFlash(FlashDialogState.Failed)
+            }
+        }
 
     override val state: StateFlow<FansUiState>
         field = MutableStateFlow<FansUiState>(FansUiState.Loading)
@@ -78,7 +93,12 @@ class FansViewModel(
                     }
 
                     is DeviceState.Aqua.Ready -> {
-                        val fans = deviceState.telemetry.fans.toPwmFanItems(deviceState.config.fans, preferences.storedData)
+                        val fans =
+                            deviceState.telemetry.fans.toPwmFanItems(
+                                deviceState.descriptor,
+                                deviceState.config.fans,
+                                preferences.storedData,
+                            )
                         val sensors =
                             deviceState.telemetry.sensors.toSensorItems(
                                 offsets = deviceState.config.sensorOffsets,
@@ -112,7 +132,7 @@ class FansViewModel(
     }
 
     override fun onEvent(event: FansUiEvent): Job =
-        viewModelScope.launch {
+        viewModelScope.launch(if (event == FansUiEvent.ConfirmFlash) fanFlashCoroutineName else EmptyCoroutineContext) {
             when (event) {
                 is FansUiEvent.SelectFan -> {
                     state.update { current ->
@@ -140,7 +160,8 @@ class FansViewModel(
                 }
 
                 is CurveStudioEvent -> {
-                    updateSelectedFanDraft { currentDraft, channel ->
+                    updateSelectedFanDraft { currentDraft, fan ->
+                        val channel = fan.channel
                         when (event) {
                             is CurveStudioEvent.ChangeMode -> {
                                 when (event.mode) {
@@ -148,6 +169,10 @@ class FansViewModel(
                                         when {
                                             currentDraft is FanDraft.Fixed -> {
                                                 currentDraft.copy(limits = currentDraft.limits)
+                                            }
+
+                                            fan.isPresetControlled -> {
+                                                fan.toInitialDraft(defaultSensorIndex = 0)
                                             }
 
                                             else -> {
@@ -328,7 +353,14 @@ class FansViewModel(
 
                 is FansUiEvent.RequestFlash -> {
                     state.update { current ->
-                        if (current is FansUiState.Ready) current.copy(flashDialogState = FlashDialogState.Shown) else current
+                        if (current is FansUiState.Ready &&
+                            current.flashDialogState is FlashDialogState.NotShown &&
+                            current.pendingFans.isNotEmpty()
+                        ) {
+                            current.copy(flashDialogState = FlashDialogState.Shown)
+                        } else {
+                            current
+                        }
                     }
                 }
 
@@ -343,72 +375,67 @@ class FansViewModel(
                 }
 
                 is FansUiEvent.ConfirmFlash -> {
-                    val currentState = state.value as? FansUiState.Ready ?: return@launch
-                    if (currentState.flashDialogState is FlashDialogState.Flashing) return@launch
-                    val pending = currentState.pendingFans
-                    if (pending.isEmpty()) {
-                        state.update { if (it is FansUiState.Ready) it.copy(flashDialogState = FlashDialogState.NotShown) else it }
-                        return@launch
-                    }
-
-                    val updates = pending.associate { it.first.channel to it.second }
-                    state.update { current ->
-                        if (current is FansUiState.Ready) current.copy(flashDialogState = FlashDialogState.Flashing) else current
-                    }
-
-                    viewModelScope.launch {
-                        var success = false
-                        try {
-                            logger.i { "Flashing fan configuration for device '$deviceId' (channels: ${updates.keys})..." }
-                            val initialConfig = (cacheService.getAquaDeviceStateFlow(deviceId).first() as? DeviceState.Aqua.Ready)?.config
-                            cacheService.flashConfig(
-                                deviceId = deviceId,
-                                config = FlashConfigRequest(fans = updates),
-                            )
-
-                            // Await next config change from cacheService where updates are applied (with timeout guard)
-                            if (initialConfig != null) {
-                                withTimeoutOrNull(3.seconds) {
-                                    cacheService
-                                        .getReadyAquaDeviceStateFlow(deviceId)
-                                        .first { readyState -> readyState.config != initialConfig }
-                                }
+                    val currentState =
+                        state.getAndUpdate { current ->
+                            if (current is FansUiState.Ready && current.flashDialogState is FlashDialogState.Shown) {
+                                val dialog = if (current.pendingFans.isEmpty()) FlashDialogState.NotShown else FlashDialogState.Flashing
+                                current.copy(flashDialogState = dialog)
+                            } else {
+                                current
                             }
-                            logger.i { "Flashed configuration active and verified for device '$deviceId'" }
-                            success = true
-                        } finally {
-                            state.update { current ->
-                                when (current) {
-                                    is FansUiState.Ready -> {
-                                        current.copy(
-                                            fanDrafts = if (success) current.fanDrafts - updates.keys else current.fanDrafts,
-                                            flashDialogState = FlashDialogState.NotShown,
-                                        )
-                                    }
+                        } as? FansUiState.Ready ?: return@launch
+                    if (currentState.flashDialogState !is FlashDialogState.Shown) return@launch
+                    val updates = currentState.pendingFans.associate { (fan, config) -> fan.channel to config }
+                    if (updates.isEmpty()) return@launch
 
-                                    else -> {
-                                        current
-                                    }
-                                }
-                            }
+                    val context = currentCoroutineContext()
+                    val cancellationCleanup =
+                        context.job.invokeOnCompletion { cause ->
+                            if (cause is CancellationException) finishFlash(FlashDialogState.NotShown)
+                        }
+                    val submittedDrafts = currentState.fanDrafts.filterKeys { it in updates }
+                    logger.i { "Saving fan configuration for device '$deviceId' (channels: ${updates.keys})" }
+                    val initialConfig = (cacheService.getAquaDeviceStateFlow(deviceId).first() as? DeviceState.Aqua.Ready)?.config
+                    cacheService.flashConfig(deviceId, FlashConfigRequest(fans = updates))
+
+                    // Allow polling to publish the new configuration before removing the draft.
+                    if (initialConfig != null) {
+                        withTimeoutOrNull(3.seconds) {
+                            cacheService.getReadyAquaDeviceStateFlow(deviceId).first { it.config != initialConfig }
                         }
                     }
+                    context.ensureActive()
+                    cancellationCleanup.dispose()
+                    finishFlash(FlashDialogState.NotShown, submittedDrafts)
                 }
             }
         }
 
-    private fun updateSelectedFanDraft(block: (FanDraft, channel: Int) -> FanDraft) {
+    private fun finishFlash(
+        dialog: FlashDialogState,
+        submittedDrafts: Map<Int, FanDraft> = emptyMap(),
+    ) {
+        state.update { current ->
+            if (current is FansUiState.Ready && current.flashDialogState is FlashDialogState.Flashing) {
+                current.copy(
+                    fanDrafts = current.fanDrafts.filterNot { (channel, draft) -> submittedDrafts[channel] == draft },
+                    flashDialogState = dialog,
+                )
+            } else {
+                current
+            }
+        }
+    }
+
+    private fun updateSelectedFanDraft(block: (FanDraft, FanItem) -> FanDraft) {
         state.update { current ->
             if (current is FansUiState.Ready) {
                 val channel = current.selectedFanChannel
                 val fan = current.fans.firstOrNull { it.channel == channel }
+                if (fan?.isConfigurable != true) return@update current
                 val defaultSensor = current.sensors.firstOrNull()?.channel ?: 0
-                val existing =
-                    current.fanDrafts[channel] ?: fan?.config.toInitialDraft(
-                        channel = channel,
-                        defaultSensorIndex = defaultSensor,
-                    )
-                val updated = block(existing, channel)
+                val existing = current.fanDrafts[channel] ?: fan.toInitialDraft(defaultSensorIndex = defaultSensor)
+                val updated = block(existing, fan)
                 current.copy(fanDrafts = current.fanDrafts + (channel to updated))
             } else {
                 current
