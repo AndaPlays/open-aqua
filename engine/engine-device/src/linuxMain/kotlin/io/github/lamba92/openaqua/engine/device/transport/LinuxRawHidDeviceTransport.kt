@@ -118,6 +118,9 @@ object LinuxRawHidDeviceTransport : RawHidDeviceTransport {
                 val cmd = hidiocgfeature(totalLen)
                 val ret = ioctl(fd, cmd, buf)
                 check(ret >= 0) { "ioctl HIDIOCGFEATURE failed on ${device.id} (totalLen=$totalLen)" }
+                if (device.productId == DeviceRegistry.AQUAERO.productId && reportId == 0x0B) {
+                    check(ret == totalLen && buf[0].toInt() == reportId) { "Invalid aquaero configuration report" }
+                }
 
                 val result = UByteArray(totalLen)
                 for (i in 0 until totalLen) {

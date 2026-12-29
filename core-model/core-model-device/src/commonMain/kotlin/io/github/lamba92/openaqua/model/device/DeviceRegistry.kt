@@ -436,14 +436,19 @@ object DeviceRegistry {
                     configReportLength = 0x0A93,
                     configReportId = 0x0B,
                     firmwareVersionOffset = 0x0B,
-                    commitStrategy = CommitStrategy.Direct,
+                    commitStrategy =
+                        CommitStrategy.SecondaryReport(
+                            report = ubyteArrayOf(0x06u, 0x00u, 0x02u, 0x00u, 0x00u, 0x00u, 0x00u).toList(),
+                            useFeatureReport = true,
+                        ),
+                    reportSigner = ReportSigner.None,
                 ),
             capabilities =
                 listOf(
                     DeviceCapability.Fans(
                         channels =
                             (0..3).map {
-                                FanChannelDescriptor.Basic(
+                                FanChannelDescriptor.PresetControlled(
                                     channel = it,
                                     ctrlOffset = 0x20C + (it * 0x14),
                                     statusOffset = 0x167 + (it * 0x0C),
@@ -460,13 +465,7 @@ object DeviceRegistry {
                                 statusDisconnectedMask = 0,
                                 outputPercentOffset = 0x02,
                             ),
-                        capabilities =
-                            listOf(
-                                FanCapability.Fixed(0x00),
-                                FanCapability.TargetTemp(0x01),
-                                FanCapability.Curve(0x02),
-                                FanCapability.TwoPoint(0x48),
-                            ),
+                        capabilities = emptyList(),
                     ),
                     DeviceCapability.TemperatureSensors.Calibrated(
                         sensors =

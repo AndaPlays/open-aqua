@@ -65,6 +65,15 @@ sealed interface FanChannelDescriptor {
         override val statusOffset: Int,
         override val kind: CoolingChannelKind = CoolingChannelKind.FAN,
     ) : FanChannelDescriptor
+
+    /** A channel whose output is assigned to a separate fixed-value controller. */
+    @Serializable
+    data class PresetControlled(
+        override val channel: Int,
+        override val ctrlOffset: Int,
+        override val statusOffset: Int,
+        override val kind: CoolingChannelKind = CoolingChannelKind.FAN,
+    ) : FanChannelDescriptor
 }
 
 /**

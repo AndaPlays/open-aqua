@@ -4,6 +4,7 @@ import io.github.lamba92.openaqua.engine.device.protocol.ConfigParser
 import io.github.lamba92.openaqua.engine.device.protocol.ConfigWriter
 import io.github.lamba92.openaqua.engine.device.protocol.StatusReportParser
 import io.github.lamba92.openaqua.engine.device.protocol.VirtualSensorsWriter
+import io.github.lamba92.openaqua.model.device.CommitStrategy
 import io.github.lamba92.openaqua.model.device.DetectedHardwareDevice
 import io.github.lamba92.openaqua.model.device.DeviceAlias
 import io.github.lamba92.openaqua.model.device.DeviceCapability
@@ -13,9 +14,11 @@ import io.github.lamba92.openaqua.model.device.DeviceId
 import io.github.lamba92.openaqua.model.device.DeviceRegistry
 import io.github.lamba92.openaqua.model.device.DeviceTelemetry
 import io.github.lamba92.openaqua.model.device.DeviceType
+import io.github.lamba92.openaqua.model.device.FanChannelDescriptor
 import io.github.lamba92.openaqua.model.device.FlashConfigRequest
 import io.github.lamba92.openaqua.model.device.findCapability
 import io.github.lamba92.openaqua.model.device.flashableProtocol
+import io.github.lamba92.openaqua.model.device.forAquaeroDirectOutput
 import io.github.lamba92.openaqua.model.device.validateRequestMatchesDevice
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -162,9 +165,35 @@ class HardwareController(
                 reportLength = flashProtocol.configReportLength,
             )
 
+        val presetChannels =
+            descriptor
+                .findCapability<DeviceCapability.Fans>()
+                ?.channels
+                .orEmpty()
+                .filterIsInstance<FanChannelDescriptor.PresetControlled>()
+                .map { it.channel }
+                .toSet()
+        val expectedPresetLimits =
+            if (request.fans
+                    .orEmpty()
+                    .keys
+                    .any { it in presetChannels }
+            ) {
+                check(currentReport.size == flashProtocol.configReportLength && currentReport[0].toInt() == flashProtocol.configReportId) {
+                    "Invalid aquaero configuration report"
+                }
+                ConfigParser
+                    .parseConfig(descriptor, currentReport)
+                    .fans
+                    .filter { it.channel in presetChannels }
+                    .associate { it.channel to it.limits.forAquaeroDirectOutput() }
+            } else {
+                emptyMap()
+            }
         val flashReports = ConfigWriter.prepareFlashReports(currentReport, descriptor, request)
+        val commitAsFeature = (flashProtocol.commitStrategy as? CommitStrategy.SecondaryReport)?.useFeatureReport == true
         flashReports.forEachIndexed { index, reportToWrite ->
-            if (index == 0) {
+            if (index == 0 || commitAsFeature) {
                 transport.writeFeatureReport(raw, reportToWrite)
             } else {
                 transport.writeOutputReport(raw, reportToWrite)
@@ -182,7 +211,7 @@ class HardwareController(
             )
         val readbackConfig = ConfigParser.parseConfig(descriptor, readback)
 
-        ConfigWriter.verifyFlashConfig(expected = request, actual = readbackConfig)
+        ConfigWriter.verifyFlashConfig(expected = request, actual = readbackConfig, expectedPresetLimits = expectedPresetLimits)
 
         return readbackConfig
     }

@@ -654,8 +654,9 @@ class ProtocolMappingTest {
         val aquaero = DeviceRegistry.AQUAERO
         val aquaeroReport = UByteArray(aquaero.flashableProtocol.configReportLength)
         val aquaeroReports = ConfigWriter.prepareFlashReports(aquaeroReport, aquaero, FlashConfigRequest())
-        assertEquals(1, aquaeroReports.size)
-        assertEquals(aquaero.flashableProtocol.configReportLength, aquaeroReports[0].size)
+        assertEquals(2, aquaeroReports.size)
+        assertEquals(aquaeroReport.toList(), aquaeroReports[0].toList())
+        assertEquals(ubyteArrayOf(0x06u, 0x00u, 0x02u, 0x00u, 0x00u, 0x00u, 0x00u).toList(), aquaeroReports[1].toList())
 
         val highFlowUsb = DeviceRegistry.HIGH_FLOW_USB
         val hfReport = UByteArray(64)
