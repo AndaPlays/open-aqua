@@ -590,6 +590,7 @@ object DeviceRegistry {
             protocol =
                 DeviceProtocol.Flashable(
                     statusReportLength = 0x42,
+                    statusReportId = 0x04,
                     configReportLength = 0x34,
                     firmwareVersionOffset = 0x32,
                     commitStrategy = CommitStrategy.Direct,

@@ -12,14 +12,18 @@ import io.github.lamba92.openaqua.model.device.DeviceDescriptor
 import io.github.lamba92.openaqua.model.device.DeviceId
 import io.github.lamba92.openaqua.model.device.DeviceRegistry
 import io.github.lamba92.openaqua.model.device.DeviceTelemetry
+import io.github.lamba92.openaqua.model.device.DeviceType
 import io.github.lamba92.openaqua.model.device.FlashConfigRequest
 import io.github.lamba92.openaqua.model.device.findCapability
 import io.github.lamba92.openaqua.model.device.flashableProtocol
 import io.github.lamba92.openaqua.model.device.validateRequestMatchesDevice
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.milliseconds
@@ -79,19 +83,19 @@ class HardwareController(
         try {
             runBlocking {
                 withTimeoutOrNull(1200.milliseconds) {
-                    transport
-                        .streamInputReports(
-                            device = device,
-                            reportId = descriptor.protocol.statusReportId,
-                            reportLength = descriptor.protocol.statusReportLength,
-                        ).firstOrNull()
+                    streamStatusReports(device, descriptor).firstOrNull()
                 }
             }?.let { report ->
                 val offset = descriptor.protocol.firmwareVersionOffset
                 if (report.size >= offset + 2) {
-                    val fwHigh = report[offset].toInt() and 0xFF
-                    val fwLow = report[offset + 1].toInt() and 0xFF
-                    val version = (fwHigh shl 8) or fwLow
+                    val first = report[offset].toInt()
+                    val second = report[offset + 1].toInt()
+                    val version =
+                        if (descriptor.type == DeviceType.AQUASTREAM_XT) {
+                            first or (second shl 8)
+                        } else {
+                            (first shl 8) or second
+                        }
                     if (version in 1..65534) version else null
                 } else {
                     null
@@ -103,14 +107,32 @@ class HardwareController(
 
     fun streamTelemetry(device: DetectedHardwareDevice): Flow<DeviceTelemetry> {
         val (raw, descriptor) = resolveRawDevice(device)
-        return transport
-            .streamInputReports(
-                device = raw,
-                reportId = descriptor.protocol.statusReportId,
-                reportLength = descriptor.protocol.statusReportLength,
-            ).map { rawReport ->
-                StatusReportParser.parse(device, rawReport)
+        return streamStatusReports(raw, descriptor).map { rawReport ->
+            StatusReportParser.parse(device, rawReport)
+        }
+    }
+
+    private fun streamStatusReports(
+        device: RawHidDevice,
+        descriptor: DeviceDescriptor,
+    ): Flow<UByteArray> {
+        val reportId = descriptor.protocol.statusReportId
+        val reportLength = descriptor.protocol.statusReportLength
+        if (descriptor.type != DeviceType.AQUASTREAM_XT) {
+            return transport.streamInputReports(device, reportId, reportLength)
+        }
+
+        // The Aquastream XT exposes its status only via GET_FEATURE, not interrupt input.
+        return flow {
+            while (currentCoroutineContext().isActive) {
+                val report = transport.readFeatureReport(device, reportId, reportLength)
+                check(report.size >= reportLength && report[0].toInt() == reportId) {
+                    "Invalid Aquastream XT status report"
+                }
+                emit(report)
+                delay(1_000.milliseconds)
             }
+        }
     }
 
     fun readConfig(device: DetectedHardwareDevice): DeviceConfig {

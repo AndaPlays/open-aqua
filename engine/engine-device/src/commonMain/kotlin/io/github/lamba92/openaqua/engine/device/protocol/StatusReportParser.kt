@@ -8,12 +8,14 @@ import io.github.lamba92.openaqua.model.device.CoolingChannelTelemetry
 import io.github.lamba92.openaqua.model.device.DetectedHardwareDevice
 import io.github.lamba92.openaqua.model.device.DeviceCapability
 import io.github.lamba92.openaqua.model.device.DeviceTelemetry
+import io.github.lamba92.openaqua.model.device.DeviceType
 import io.github.lamba92.openaqua.model.device.FanTelemetryLayout
 import io.github.lamba92.openaqua.model.device.SensorChannelKind
 import io.github.lamba92.openaqua.model.device.SensorTelemetry
 import io.github.lamba92.openaqua.model.device.descriptor
 import io.github.lamba92.openaqua.model.device.findCapability
 import kotlin.math.round
+import kotlin.math.roundToInt
 
 /**
  * Parses raw HID status reports into high-level [DeviceTelemetry].
@@ -31,6 +33,7 @@ object StatusReportParser {
         report: UByteArray,
     ): DeviceTelemetry {
         val descriptor = device.descriptor()
+        val isAquastreamXt = descriptor.type == DeviceType.AQUASTREAM_XT
         val fans =
             when (val fansCap = descriptor.findCapability<DeviceCapability.Fans>()) {
                 null -> {
@@ -39,7 +42,11 @@ object StatusReportParser {
 
                 else -> {
                     fansCap.channels.map { fan ->
-                        parseFan(fan.channel, report, fan.statusOffset, fansCap.telemetryLayout, fan.kind)
+                        if (isAquastreamXt) {
+                            parseAquastreamXtCoolingChannel(fan.channel, report, fan.statusOffset, fan.kind)
+                        } else {
+                            parseFan(fan.channel, report, fan.statusOffset, fansCap.telemetryLayout, fan.kind)
+                        }
                     }
                 }
             }
@@ -52,7 +59,13 @@ object StatusReportParser {
 
                 else -> {
                     tempCap.sensors.map { sensor ->
-                        parseTemp(sensor.channel, report, sensor.statusOffset, tempCap.disconnectedSentinelsWhenReading, sensor.kind)
+                        val raw =
+                            if (isAquastreamXt) {
+                                readU16Le(report, sensor.statusOffset).toShort()
+                            } else {
+                                readI16Be(report, sensor.statusOffset)
+                            }
+                        parseTemp(sensor.channel, raw, tempCap.disconnectedSentinelsWhenReading, sensor.kind)
                     }
                 }
             }
@@ -128,6 +141,46 @@ object StatusReportParser {
         return (((report[offset].toInt() and 0xFF) shl 8) or (report[offset + 1].toInt() and 0xFF)).toShort()
     }
 
+    private fun readU16Le(
+        report: UByteArray,
+        offset: Int,
+    ): Int {
+        if (offset + 1 >= report.size) return 0
+        return report[offset].toInt() or (report[offset + 1].toInt() shl 8)
+    }
+
+    private fun parseAquastreamXtCoolingChannel(
+        channel: Int,
+        report: UByteArray,
+        speedOffset: Int,
+        kind: CoolingChannelKind,
+    ): CoolingChannelTelemetry {
+        val isPump = kind == CoolingChannelKind.PUMP
+        val period = readU16Le(report, speedOffset)
+        if (period == 0 || (!isPump && readU16Le(report, 0x1D) == 0x04)) {
+            return CoolingChannelTelemetry.Disconnected(channel, kind)
+        }
+
+        // The legacy report stores the tachometer period and scaled voltage/current samples.
+        val rpm = ((if (isPump) 45_000_000.0 else 5_646_000.0) / period).roundToInt()
+        val voltageVolts = if (isPump) readU16Le(report, 0x09) / 61.0 else readU16Le(report, 0x07) / 63.0
+        val currentAmps =
+            if (isPump) {
+                ((readU16Le(report, 0x0B) * 1.76).roundToInt() - 52).coerceAtLeast(0) / 1000.0
+            } else {
+                null
+            }
+        return CoolingChannelTelemetry.Connected(
+            channel = channel,
+            kind = kind,
+            rpm = rpm,
+            powerWatts = currentAmps?.times(voltageVolts),
+            voltageVolts = voltageVolts,
+            currentAmps = currentAmps,
+            pwmPercent = null,
+        )
+    }
+
     fun parseFan(
         channel: Int,
         report: UByteArray,
@@ -171,13 +224,11 @@ object StatusReportParser {
 
     private fun parseTemp(
         channel: Int,
-        report: UByteArray,
-        offset: Int,
+        raw: Short,
         disconnectedSentinels: Set<Short>,
         kind: SensorChannelKind = SensorChannelKind.PHYSICAL_NTC,
-    ): SensorTelemetry {
-        val raw = readI16Be(report, offset)
-        return when (raw) {
+    ): SensorTelemetry =
+        when (raw) {
             in disconnectedSentinels -> {
                 SensorTelemetry.Disconnected(
                     channel = channel,
@@ -193,7 +244,6 @@ object StatusReportParser {
                 )
             }
         }
-    }
 
     private fun parseVirtualSensors(
         report: UByteArray,
