@@ -1,10 +1,15 @@
 package io.github.lamba92.openaqua.engine.device.protocol
 
+import io.github.lamba92.openaqua.model.FeatureState
+import io.github.lamba92.openaqua.model.device.CoolantQualityTelemetry
 import io.github.lamba92.openaqua.model.device.CopyFanConfig
 import io.github.lamba92.openaqua.model.device.CurveFanConfig
 import io.github.lamba92.openaqua.model.device.CurvePoint
+import io.github.lamba92.openaqua.model.device.DetectedHardwareDevice
+import io.github.lamba92.openaqua.model.device.DeviceAlias
 import io.github.lamba92.openaqua.model.device.DeviceCapability
 import io.github.lamba92.openaqua.model.device.DeviceConfig
+import io.github.lamba92.openaqua.model.device.DeviceId
 import io.github.lamba92.openaqua.model.device.DeviceRegistry
 import io.github.lamba92.openaqua.model.device.DisplayConfig
 import io.github.lamba92.openaqua.model.device.FanCapability
@@ -31,6 +36,49 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class ProtocolMappingTest {
+    @Test
+    fun testHighFlowNextTemperatureOffsets() {
+        val descriptor = DeviceRegistry.HIGH_FLOW_NEXT
+        val report = UByteArray(descriptor.flashableProtocol.configReportLength)
+        report[0x0A] = 0x37u
+        report[0x2B] = 0xFFu
+        report[0x2C] = 0xCEu
+        report[0x2E] = 0x1Eu
+
+        val config = ConfigParser.parseConfig(descriptor, report)
+        assertEquals(listOf(0 to -0.5, 1 to 0.3), config.sensorOffsets.map { it.channel to it.offsetCelsius })
+    }
+
+    @Test
+    fun testHighFlowNextCoolantTelemetry() {
+        val descriptor = DeviceRegistry.HIGH_FLOW_NEXT
+        val device =
+            DetectedHardwareDevice(
+                id = DeviceId.from("test-high-flow-next"),
+                alias = DeviceAlias.from("high-flow-next-test"),
+                type = descriptor.type,
+                name = descriptor.name,
+            )
+        val report = UByteArray(descriptor.protocol.statusReportLength)
+        report[0x51] = 0x05u
+        report[0x52] = 0xC2u
+        report[0x59] = 0x27u
+        report[0x5A] = 0x10u
+        report[0x5F] = 0x65u
+        report[0x60] = 0xB3u
+
+        val telemetry = StatusReportParser.parse(device, report)
+        assertEquals(FeatureState.Active(1474), telemetry.flowRateDlH)
+        assertEquals(CoolantQualityTelemetry(10_000, 26_035), telemetry.coolantQuality)
+        assertEquals(CoolantQualityTelemetry(10_000, null), StatusReportParser.parse(device, report.copyOf(0x60)).coolantQuality)
+
+        report[0x59] = 0xFFu
+        report[0x5A] = 0xFFu
+        report[0x5F] = 0u
+        report[0x60] = 0u
+        assertEquals(CoolantQualityTelemetry(null, 0), StatusReportParser.parse(device, report).coolantQuality)
+    }
+
     @Test
     fun testOctoVirtualSensorsReportLayoutAndCrc() {
         val octo = DeviceRegistry.OCTO

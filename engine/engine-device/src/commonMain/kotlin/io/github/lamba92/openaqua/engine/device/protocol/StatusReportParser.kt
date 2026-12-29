@@ -2,6 +2,7 @@ package io.github.lamba92.openaqua.engine.device.protocol
 
 import io.github.lamba92.openaqua.model.FeatureState
 import io.github.lamba92.openaqua.model.FeatureState.Active
+import io.github.lamba92.openaqua.model.device.CoolantQualityTelemetry
 import io.github.lamba92.openaqua.model.device.CoolingChannelKind
 import io.github.lamba92.openaqua.model.device.CoolingChannelTelemetry
 import io.github.lamba92.openaqua.model.device.DetectedHardwareDevice
@@ -94,6 +95,20 @@ object StatusReportParser {
             sensors = physicalSensors + virtualSensors,
             flowRateDlH = flowRateDlH,
             display = display,
+            coolantQuality =
+                descriptor.findCapability<DeviceCapability.CoolantQuality>()?.let { capability ->
+                    CoolantQualityTelemetry(
+                        qualityCentiPercent =
+                            capability.qualityPercentOffset
+                                ?.takeIf { it in 0 until report.lastIndex }
+                                ?.let { readU16Be(report, it) }
+                                ?.takeIf { it in 0..10_000 },
+                        conductivityNanoSiemensPerCm =
+                            capability.conductivityOffset
+                                ?.takeIf { it in 0 until report.lastIndex }
+                                ?.let { readU16Be(report, it) },
+                    )
+                },
         )
     }
 

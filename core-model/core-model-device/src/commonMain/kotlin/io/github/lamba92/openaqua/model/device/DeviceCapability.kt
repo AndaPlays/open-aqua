@@ -514,8 +514,8 @@ sealed interface DeviceCapability {
     /**
      * Coolant quality and electrical conductivity measurement capability (e.g. HIGH FLOW NEXT).
      *
-     * @property conductivityOffset Byte offset in the HID status report for coolant conductivity in µS/cm.
-     * @property qualityPercentOffset Byte offset in the HID status report for coolant quality rating percentage (0..100%).
+     * @property conductivityOffset Byte offset in the HID status report for coolant conductivity in nS/cm.
+     * @property qualityPercentOffset Byte offset in the HID status report for coolant quality in centi-percent.
      */
     @Serializable
     data class CoolantQuality(

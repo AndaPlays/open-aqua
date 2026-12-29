@@ -134,6 +134,13 @@ data class DisplayTelemetry(
     val orientationDegrees: Int = 0,
 )
 
+/** Coolant quality in centi-percent and electrical conductivity in nS/cm. */
+@Serializable
+data class CoolantQualityTelemetry(
+    val qualityCentiPercent: Int?,
+    val conductivityNanoSiemensPerCm: Int?,
+)
+
 /**
  * Aggregated live telemetry snapshot read from a device's status report.
  *
@@ -141,6 +148,7 @@ data class DisplayTelemetry(
  * @property sensors Telemetry for all physical, integrated, and virtual temperature sensors.
  * @property flowRateDlH Monitored coolant flow rate in deciliters per hour (dL/h, divide by 10 for L/h).
  * @property display Telemetry from the device display panel, if supported.
+ * @property coolantQuality Coolant quality and conductivity, if supported.
  */
 @Serializable
 data class DeviceTelemetry(
@@ -148,4 +156,5 @@ data class DeviceTelemetry(
     val sensors: List<SensorTelemetry> = emptyList(),
     val flowRateDlH: FeatureState<Int> = FeatureState.Unsupported,
     val display: FeatureState<DisplayTelemetry> = FeatureState.Unsupported,
+    val coolantQuality: CoolantQualityTelemetry? = null,
 )

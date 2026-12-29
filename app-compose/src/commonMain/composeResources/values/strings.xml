@@ -79,6 +79,8 @@
     <string name="spec_display_oled">OLED Display</string>
     <string name="spec_display_lcd">LCD Display</string>
     <string name="spec_display_subtitle">Hardware screen</string>
+    <string name="sensor_coolant_header">Coolant</string>
+    <string name="sensor_conductivity">Conductivity</string>
     <string name="spec_coolant_quality">Coolant Quality</string>
     <string name="spec_coolant_quality_supported">Supported</string>
     <string name="spec_coolant_quality_subtitle">Conductivity probe</string>

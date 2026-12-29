@@ -294,15 +294,15 @@ object DeviceRegistry {
                                     kind = SensorChannelKind.PHYSICAL_NTC,
                                 ),
                             ),
-                        ctrlOffset = 0x0A,
+                        ctrlOffset = 0x2B,
                     ),
                     DeviceCapability.FlowSensor.Direct(
                         statusOffset = 0x51,
                         portCount = 1,
                     ),
                     DeviceCapability.CoolantQuality(
-                        conductivityOffset = null,
-                        qualityPercentOffset = null,
+                        conductivityOffset = 0x5F,
+                        qualityPercentOffset = 0x59,
                     ),
                     DeviceCapability.Display.ReadOnly(
                         kind = DisplayKind.OLED,
