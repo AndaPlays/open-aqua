@@ -22,9 +22,13 @@ import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.set
 import kotlinx.cinterop.toKString
 import kotlinx.cinterop.value
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.io.files.Path
 import platform.posix.EACCES
@@ -209,7 +213,7 @@ object LinuxRawHidDeviceTransport : RawHidDeviceTransport {
             } finally {
                 close(fd)
             }
-        }
+        }.flowOn(Dispatchers.IO).conflate()
 
     override suspend fun feedBulkReports(
         device: RawHidDevice,
