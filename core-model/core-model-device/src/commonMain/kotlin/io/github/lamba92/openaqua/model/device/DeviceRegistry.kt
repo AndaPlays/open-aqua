@@ -450,6 +450,16 @@ object DeviceRegistry {
                                     kind = CoolingChannelKind.FAN,
                                 )
                             },
+                        telemetryLayout =
+                            FanTelemetryLayout(
+                                pwmOffset = null,
+                                rpmOffset = 0x00,
+                                voltageOffset = 0x04,
+                                currentOffset = 0x06,
+                                powerOffset = 0x08,
+                                statusDisconnectedMask = 0,
+                                outputPercentOffset = 0x02,
+                            ),
                         capabilities =
                             listOf(
                                 FanCapability.Fixed(0x00),

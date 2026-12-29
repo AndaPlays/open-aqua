@@ -91,10 +91,11 @@ sealed interface CoolingChannelTelemetry {
      * @property channel Zero-based channel index.
      * @property kind Functional role.
      * @property rpm Measured rotational speed in revolutions per minute.
-     * @property powerWatts Estimated power dissipation in Watts.
+     * @property powerWatts Estimated power dissipation in Watts, if available.
      * @property voltageVolts Output voltage in Volts.
-     * @property currentAmps Output current in Amperes.
-     * @property pwmPercent Commanded PWM duty cycle percentage (0..100%).
+     * @property currentAmps Output current in Amperes, if available.
+     * @property pwmPercent Commanded PWM duty cycle percentage (0..100%), if available.
+     * @property outputPercent Device-reported output level (0..100%) for controllers with a separate output metric.
      */
     @Serializable
     @SerialName("connected")
@@ -102,10 +103,11 @@ sealed interface CoolingChannelTelemetry {
         override val channel: Int,
         override val kind: CoolingChannelKind = CoolingChannelKind.FAN,
         val rpm: Int,
-        val powerWatts: Double,
+        val powerWatts: Double?,
         val voltageVolts: Double,
-        val currentAmps: Double,
-        val pwmPercent: Double,
+        val currentAmps: Double?,
+        val pwmPercent: Double?,
+        val outputPercent: Double? = null,
     ) : CoolingChannelTelemetry
 
     /**

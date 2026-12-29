@@ -93,6 +93,7 @@
     <string name="fan_current_value">%1$s A</string>
     <string name="fan_power_value">%1$s W</string>
     <string name="metric_speed">Velocidad</string>
+    <string name="metric_output_level">Nivel de salida</string>
     <string name="metric_pwm_duty">Ciclo de trabajo PWM</string>
     <string name="metric_voltage">Voltaje</string>
     <string name="metric_current">Corriente</string>

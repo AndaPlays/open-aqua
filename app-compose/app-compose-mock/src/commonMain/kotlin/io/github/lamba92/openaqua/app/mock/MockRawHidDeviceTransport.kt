@@ -198,7 +198,7 @@ object MockRawHidDeviceTransport : RawHidDeviceTransport {
                     fansCap.channels.forEach { fan ->
                         val offset = fan.statusOffset
                         val layout = fansCap.telemetryLayout
-                        if (report.size >= offset + 14) {
+                        if (offset in report.indices) {
                             val fanConfig = currentConfig?.fans?.find { it.channel == fan.channel }
                             val pwmPercent =
                                 when (fanConfig) {
@@ -226,7 +226,8 @@ object MockRawHidDeviceTransport : RawHidDeviceTransport {
                                 }
                             }
 
-                            writeU16(layout.pwmOffset, rawPwm)
+                            layout.pwmOffset?.let { writeU16(it, rawPwm) }
+                            layout.outputPercentOffset?.let { writeU16(it, rawPwm) }
                             writeU16(layout.voltageOffset, rawVoltage)
                             writeU16(layout.currentOffset, rawCurrent)
                             writeU16(layout.powerOffset, rawPower)

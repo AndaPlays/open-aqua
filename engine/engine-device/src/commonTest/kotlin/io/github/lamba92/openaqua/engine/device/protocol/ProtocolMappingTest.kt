@@ -2,6 +2,7 @@ package io.github.lamba92.openaqua.engine.device.protocol
 
 import io.github.lamba92.openaqua.model.FeatureState
 import io.github.lamba92.openaqua.model.device.CoolantQualityTelemetry
+import io.github.lamba92.openaqua.model.device.CoolingChannelTelemetry
 import io.github.lamba92.openaqua.model.device.CopyFanConfig
 import io.github.lamba92.openaqua.model.device.CurveFanConfig
 import io.github.lamba92.openaqua.model.device.CurvePoint
@@ -33,6 +34,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ProtocolMappingTest {
@@ -77,6 +79,20 @@ class ProtocolMappingTest {
         report[0x5F] = 0u
         report[0x60] = 0u
         assertEquals(CoolantQualityTelemetry(null, 0), StatusReportParser.parse(device, report).coolantQuality)
+    }
+
+    @Test
+    fun testAquaeroFanTelemetryLayout() {
+        val layout = DeviceRegistry.AQUAERO.requireCapability<DeviceCapability.Fans>().telemetryLayout
+        val report = ubyteArrayOf(0x05u, 0x97u, 0x12u, 0xFCu, 0x04u, 0xB0u, 0x00u, 0x8Du, 0x00u, 0xA9u)
+        val fan = assertIs<CoolingChannelTelemetry.Connected>(StatusReportParser.parseFan(0, report, 0, layout))
+
+        assertEquals(1431, fan.rpm)
+        assertEquals(12.0, fan.voltageVolts)
+        assertEquals(0.141, fan.currentAmps)
+        assertEquals(1.69, fan.powerWatts)
+        assertNull(fan.pwmPercent)
+        assertEquals(48.6, fan.outputPercent)
     }
 
     @Test

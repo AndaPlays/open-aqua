@@ -108,6 +108,7 @@ import open_aqua.app_compose.generated.resources.ic_fan
 import open_aqua.app_compose.generated.resources.ic_speed
 import open_aqua.app_compose.generated.resources.ic_tune
 import open_aqua.app_compose.generated.resources.metric_current
+import open_aqua.app_compose.generated.resources.metric_output_level
 import open_aqua.app_compose.generated.resources.metric_power
 import open_aqua.app_compose.generated.resources.metric_pwm_duty
 import open_aqua.app_compose.generated.resources.metric_speed
@@ -184,7 +185,7 @@ fun FansContent(
                     name = name,
                     pinLabel = pinLabel,
                     rpm = connectedTel?.rpm,
-                    pwmPercent = connectedTel?.pwmPercent,
+                    pwmPercent = connectedTel?.outputPercent ?: connectedTel?.pwmPercent,
                     icon = icon,
                     selected = fan.channel == selectedFan?.channel,
                     hasPendingChanges = hasPending,
@@ -480,22 +481,31 @@ fun FanChannelDetailCard(
                         label = stringResource(Res.string.metric_speed),
                         value = stringResource(Res.string.fan_rpm_value, tel.rpm),
                     )
-                    FanMetricCard(
-                        label = stringResource(Res.string.metric_pwm_duty),
-                        value = stringResource(Res.string.fan_pwm_value, "%.1f".format(tel.pwmPercent)),
-                    )
+                    (tel.outputPercent ?: tel.pwmPercent)?.let { percent ->
+                        FanMetricCard(
+                            label =
+                                stringResource(
+                                    if (tel.outputPercent != null) Res.string.metric_output_level else Res.string.metric_pwm_duty,
+                                ),
+                            value = stringResource(Res.string.fan_pwm_value, "%.1f".format(percent)),
+                        )
+                    }
                     FanMetricCard(
                         label = stringResource(Res.string.metric_voltage),
                         value = stringResource(Res.string.fan_voltage_value, "%.2f".format(tel.voltageVolts)),
                     )
-                    FanMetricCard(
-                        label = stringResource(Res.string.metric_current),
-                        value = stringResource(Res.string.fan_current_value, "%.3f".format(tel.currentAmps)),
-                    )
-                    FanMetricCard(
-                        label = stringResource(Res.string.metric_power),
-                        value = stringResource(Res.string.fan_power_value, "%.2f".format(tel.powerWatts)),
-                    )
+                    tel.currentAmps?.let { currentAmps ->
+                        FanMetricCard(
+                            label = stringResource(Res.string.metric_current),
+                            value = stringResource(Res.string.fan_current_value, "%.3f".format(currentAmps)),
+                        )
+                    }
+                    tel.powerWatts?.let { powerWatts ->
+                        FanMetricCard(
+                            label = stringResource(Res.string.metric_power),
+                            value = stringResource(Res.string.fan_power_value, "%.2f".format(powerWatts)),
+                        )
+                    }
                 }
 
                 is CoolingChannelTelemetry.Disconnected -> {

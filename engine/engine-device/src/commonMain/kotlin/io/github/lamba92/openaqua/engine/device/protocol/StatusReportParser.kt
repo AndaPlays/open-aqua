@@ -135,13 +135,14 @@ object StatusReportParser {
         layout: FanTelemetryLayout = FanTelemetryLayout.Standard,
         kind: CoolingChannelKind = CoolingChannelKind.FAN,
     ): CoolingChannelTelemetry {
-        val rawPwm = readU16Be(report, baseOffset + layout.pwmOffset)
+        val rawPwm = layout.pwmOffset?.let { readU16Be(report, baseOffset + it) }
         val rawVoltage = readU16Be(report, baseOffset + layout.voltageOffset)
         val rawCurrent = readU16Be(report, baseOffset + layout.currentOffset)
         val rawPower = readU16Be(report, baseOffset + layout.powerOffset)
         val rawRpm = readU16Be(report, baseOffset + layout.rpmOffset)
+        val rawOutput = layout.outputPercentOffset?.let { readU16Be(report, baseOffset + it) }
 
-        val pwmPercent = round((rawPwm.toDouble() / 100.0) * 10.0) / 10.0
+        val pwmPercent = rawPwm?.let { round((it.toDouble() / 100.0) * 10.0) / 10.0 }
         val voltageVolts = round((rawVoltage.toDouble() / 100.0) * 100.0) / 100.0
         val currentAmps = round((rawCurrent.toDouble() / 1000.0) * 1000.0) / 1000.0
         val powerWatts = round((rawPower.toDouble() / 100.0) * 100.0) / 100.0
@@ -163,6 +164,7 @@ object StatusReportParser {
                 voltageVolts = voltageVolts,
                 currentAmps = currentAmps,
                 pwmPercent = pwmPercent,
+                outputPercent = rawOutput?.takeIf { it in 0..10_000 }?.div(100.0),
             )
         }
     }
